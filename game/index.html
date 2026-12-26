@@ -1,0 +1,51 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Lantern Vale — Open World</title>
+<style>body{margin:0;background:#101820;color:#eee;font-family:sans-serif}canvas{display:block;margin:auto;background:#7db35a}#hud{position:fixed;top:8px;left:12px;text-shadow:1px 1px 2px #000}</style></head>
+<body><div id="hud">Lantern Vale · WASD move · Shift run · E talk/collect · Quest: <span id="q">Collect 3 lanterns for the Night Watchman</span> · Lanterns <span id="n">0</span>/3 · <span id="clock"></span></div>
+<canvas id="c" width="960" height="600"></canvas>
+<script>
+// Procedural open world: seeded value-noise terrain, biomes, day/night, NPC quest, minimap, particles
+let seed=1234567; const rnd=()=> (seed=(seed*1103515245+12345)&0x7fffffff)/0x7fffffff;
+const W=240,H=240,T=32,map=[];
+function noise(x,y){let s=Math.sin(x*12.9898+y*78.233)*43758.5453;return s-Math.floor(s)}
+function smooth(x,y){let xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi,u=xf*xf*(3-2*xf),v=yf*yf*(3-2*yf);
+ return noise(xi,yi)*(1-u)*(1-v)+noise(xi+1,yi)*u*(1-v)+noise(xi,yi+1)*(1-u)*v+noise(xi+1,yi+1)*u*v}
+for(let y=0;y<H;y++){map[y]=[];for(let x=0;x<W;x++){let e=smooth(x/18,y/18)*0.65+smooth(x/6,y/6)*0.35;
+ map[y][x]=e<0.32?0:e<0.42?1:e<0.72?2:e<0.85?3:4}} // water sand grass forest rock
+const colors=["#3a6ea5","#e3d29b","#7db35a","#4a7c43","#8a8d91"];
+const trees=[],lanterns=[],npcs=[{x:120,y:118,name:"Night Watchman",line:"Three lanterns went out. Please find them for me."},{x:60,y:180,name:"Fisherman",line:"Windy by the lake. Run fast."},{x:190,y:70,name:"Woodcutter",line:"There are wild berries deep in the forest."}];
+for(let i=0;i<900;i++){let x=rnd()*W,y=rnd()*H;if(map[y|0][x|0]===3)trees.push({x,y,s:.7+rnd()*.7})}
+for(let i=0;i<12;i++){let x=20+rnd()*200,y=20+rnd()*200;if(map[y|0][x|0]>1)lanterns.push({x,y,got:false})}
+const P={x:120,y:124,vx:0,vy:0,face:1,got:0,done:false};const keys={};let t=0.35,msg="";
+addEventListener("keydown",e=>{keys[e.key.toLowerCase()]=1;if(e.key.toLowerCase()==="e")interact()});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=0);
+function interact(){for(let l of lanterns)if(!l.got&&Math.hypot(l.x-P.x,l.y-P.y)<1.6){l.got=true;P.got++;document.getElementById("n").textContent=P.got;msg="Picked up lantern "+P.got+"/3";return}
+ for(let n of npcs)if(Math.hypot(n.x-P.x,n.y-P.y)<2){if(n.name==="Night Watchman"&&P.got>=3&&!P.done){P.done=true;msg="Quest complete! The vale lights up again.";document.getElementById("q").textContent="Complete ✓"}else msg=n.name+": "+n.line;return}}
+const cv=document.getElementById("c"),g=cv.getContext("2d");
+function frame(){t=(t+0.00035)%1;let sp=keys["shift"]?0.16:0.085;
+ let dx=(keys["d"]?1:0)-(keys["a"]?1:0),dy=(keys["s"]?1:0)-(keys["w"]?1:0);
+ if(dx)P.face=dx;let nx=P.x+dx*sp,ny=P.y+dy*sp;
+ if(map[ny|0]&&map[ny|0][nx|0]!==0&&map[ny|0][nx|0]!==4){P.x=nx;P.y=ny}
+ let camX=Math.max(0,Math.min(W-30,P.x-15)),camY=Math.max(0,Math.min(H-19,P.y-9.5));
+ for(let y=0;y<20;y++)for(let x=0;x<31;x++){let mx=(camX+x)|0,my=(camY+y)|0;if(map[my]&&map[my][mx]!==undefined){g.fillStyle=colors[map[my][mx]];g.fillRect(x*T-(camX%1)*T,y*T-(camY%1)*T,T+1,T+1)}}
+ const sx=x=>(x-camX)*T,sy=y=>(y-camY)*T;
+ for(let tr of trees){if(Math.abs(tr.x-P.x)>17||Math.abs(tr.y-P.y)>11)continue;g.fillStyle="#5b4028";g.fillRect(sx(tr.x)-2,sy(tr.y),4,10*tr.s);g.fillStyle="#2e5d33";g.beginPath();g.arc(sx(tr.x),sy(tr.y)-8*tr.s,11*tr.s,0,7);g.fill()}
+ for(let l of lanterns){if(l.got)continue;let pu=1+Math.sin(performance.now()/300)*0.25;g.fillStyle="rgba(255,190,60,.35)";g.beginPath();g.arc(sx(l.x),sy(l.y),16*pu,0,7);g.fill();g.fillStyle="#ffb43c";g.fillRect(sx(l.x)-4,sy(l.y)-6,8,12)}
+ for(let n of npcs){g.fillStyle="#33415c";g.beginPath();g.arc(sx(n.x),sy(n.y)-8,7,0,7);g.fill();g.fillStyle="#e8c39e";g.beginPath();g.arc(sx(n.x),sy(n.y)-16,5,0,7);g.fill();g.fillStyle="#fff";g.font="11px sans-serif";g.fillText(n.name,sx(n.x)-14,sy(n.y)-26)}
+ // player with walk bob + lantern glow at night
+ let bob=(dx||dy)?Math.sin(performance.now()/90)*2:0;
+ g.fillStyle="#c0392b";g.beginPath();g.arc(sx(P.x),sy(P.y)-8+bob,8,0,7);g.fill();
+ g.fillStyle="#f2d0a7";g.beginPath();g.arc(sx(P.x),sy(P.y)-18+bob,6,0,7);g.fill();
+ g.fillStyle="#222";g.fillRect(sx(P.x)+P.face*3-1,sy(P.y)-19+bob,2,2);
+ let night=Math.max(0,Math.sin((t-0.25)*Math.PI*2))*-1; // 0 day .. 1 night-ish
+ let dark=Math.max(0,0.55-Math.abs(t-0.5))*1.1;
+ if(dark>0){g.fillStyle=`rgba(10,15,45,${Math.min(.55,dark)})`;g.fillRect(0,0,960,600);
+  let gr=g.createRadialGradient(sx(P.x),sy(P.y),10,sx(P.x),sy(P.y),150);gr.addColorStop(0,"rgba(255,190,80,.35)");gr.addColorStop(1,"rgba(255,190,80,0)");g.fillStyle=gr;g.fillRect(0,0,960,600)}
+ // minimap
+ g.fillStyle="rgba(0,0,0,.45)";g.fillRect(960-126,6,120,120);
+ for(let y=0;y<H;y+=4)for(let x=0;x<W;x+=4){g.fillStyle=colors[map[y][x]];g.fillRect(960-126+x/2,6+y/2,2,2)}
+ g.fillStyle="#fff";g.fillRect(960-126+P.x/2-2,6+P.y/2-2,4,4);
+ if(msg){g.fillStyle="rgba(0,0,0,.6)";g.fillRect(180,540,600,36);g.fillStyle="#fff";g.font="16px sans-serif";g.fillText(msg,200,563)}
+ document.getElementById("clock").textContent=(t<0.5?"☀ Day":"🌙 Night");
+ requestAnimationFrame(frame)}
+frame();
+</script></body></html>
